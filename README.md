@@ -31,7 +31,7 @@ equivalent magnetic surface current in the slots (right).*
 
 ## Credits
 
-If you use metal-apertre-ie, please consider citing:
+If you use metal-aperture-ie, please consider citing:
 
 Diletta Badaile, Alessandro Frescura, Francesco Lucchini, and Riccardo Torchio,
 *Metal and Aperture Integral Equations for Fast Full-Wave Analysis of Shielded
