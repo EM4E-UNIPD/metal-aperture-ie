@@ -29,8 +29,19 @@ impedance-based quantization.
 shows electric surface current on the metal (left), and the Aperture IE shows
 equivalent magnetic surface current in the slots (right).*
 
-## Paper
+## Credits
+
+If you use metal-apertre-ie, please consider citing:
 
 Diletta Badaile, Alessandro Frescura, Francesco Lucchini, and Riccardo Torchio,
 *Metal and Aperture Integral Equations for Fast Full-Wave Analysis of Shielded
 Planar Superconducting Circuits*.
+
+and metal-apertre-ie itself
+
+## Contacts
+
+For any questions or if you need help solving your problem, please get in touch with us
+Riccardo Torchio (riccardo.torchio@unipd.it)
+
+
