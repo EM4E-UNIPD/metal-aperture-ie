@@ -3,7 +3,46 @@ cmake_minimum_required(VERSION 3.22)
 # Extension module metal_aperture_ie.core._fortran: the Fortran/OpenMP kernels
 # of co-lib-IEoperators in src/fortran, compiled with the flags of their
 # MATLAB make.m files. Built by scikit-build-core (pyproject.toml).
+
+# Compilers: g++ and gfortran of the Python environment the package is built
+# for (pixi/conda: <prefix>/Library/bin on Windows, the folder of the
+# interpreter elsewhere), so that the build does not depend on PATH: pixi
+# may build the editable install without activating the environment, and
+# another GCC on PATH would be used instead. A compiler given on the command
+# line (-DCMAKE_<LANG>_COMPILER=...) or kept in the cache is not changed;
+# without these files in the environment, g++ and gfortran from PATH.
+set(_environment_bin "")
+if(DEFINED Python_EXECUTABLE)
+    cmake_path(GET Python_EXECUTABLE PARENT_PATH _python_dir)
+    if(CMAKE_HOST_WIN32)
+        set(_environment_bin "${_python_dir}/Library/bin")
+    else()
+        set(_environment_bin "${_python_dir}")
+    endif()
+endif()
+if(CMAKE_HOST_WIN32)
+    set(_exe ".exe")
+else()
+    set(_exe "")
+endif()
+foreach(_pair "CXX;g++" "Fortran;gfortran")
+    list(GET _pair 0 _language)
+    list(GET _pair 1 _compiler)
+    if(NOT DEFINED CMAKE_${_language}_COMPILER)
+        set(_path "${_environment_bin}/${_compiler}${_exe}")
+        if(_environment_bin AND EXISTS "${_path}")
+            set(CMAKE_${_language}_COMPILER "${_path}" CACHE FILEPATH
+                "${_language} compiler of the Python environment")
+        else()
+            set(CMAKE_${_language}_COMPILER "${_compiler}" CACHE FILEPATH
+                "${_language} compiler (from PATH)")
+        endif()
+    endif()
+endforeach()
+
 project(${SKBUILD_PROJECT_NAME} LANGUAGES CXX Fortran)
+message(STATUS "Compilers: ${CMAKE_CXX_COMPILER} (${CMAKE_CXX_COMPILER_VERSION}), "
+               "${CMAKE_Fortran_COMPILER} (${CMAKE_Fortran_COMPILER_VERSION})")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

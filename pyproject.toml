@@ -15,13 +15,11 @@ cmake.build-type = "Release"
 # Persistent build directory: an editable install rebuilds incrementally.
 build-dir = "build/{wheel_tag}"
 wheel.packages = ["src/metal_aperture_ie"]
-# GNU compilers with Ninja (on Windows CMake would default to MSVC/NMake).
+# Ninja on every platform: with the conda-forge Python on Windows (an MSVC
+# platform) scikit-build-core would pick the Visual Studio generator. The
+# GNU compilers are chosen in CMakeLists.txt, from the Python environment
+# the package is built for.
 cmake.args = ["-G", "Ninja"]
-
-[tool.scikit-build.cmake.define]
-CMAKE_C_COMPILER = "gcc"
-CMAKE_CXX_COMPILER = "g++"
-CMAKE_Fortran_COMPILER = "gfortran"
 
 [tool.pixi.workspace]
 channels = ["conda-forge"]
@@ -29,10 +27,16 @@ platforms = ["win-64", "linux-64", "linux-aarch64", "osx-64", "osx-arm64"]
 
 [tool.pixi.pypi-dependencies]
 metal_aperture_ie = { path = ".", editable = true }
+# CMake and Ninja from PyPI, not conda-forge: pixi may build the editable
+# package without activating the environment, and then the conda
+# executables are not in PATH; scikit-build-core finds these packages as
+# Python modules, whatever PATH is.
+cmake = ">=4.5.1,<5"
+ninja = ">=1.13.2,<2"
 
 [tool.pixi.pypi-options]
-# Build the extension with the compilers, CMake and pybind11 of the pixi
-# environment (conda-forge gcc/gfortran), not in an isolated environment.
+# Build with the compilers, pybind11, CMake and Ninja of the environment,
+# not in an isolated one.
 no-build-isolation = ["metal-aperture-ie"]
 
 [tool.pixi.tasks]
@@ -44,12 +48,11 @@ numpy = ">=2.5.5,<3"
 scipy = ">=1.18.1,<2"
 shapely = ">=2.2.0,<3"
 # Build of the Fortran/OpenMP extension (GNU toolchain on every platform;
-# on Windows the MinGW-w64 UCRT build of conda-forge).
+# on Windows the MinGW-w64 UCRT build of conda-forge). CMake and Ninja are
+# in [tool.pixi.pypi-dependencies].
 gcc = ">=16.2.0,<16.3"
 gxx = ">=16.2.0,<16.3"
 gfortran = ">=16.2.0,<16.3"
-cmake = ">=4.5.1,<5"
-ninja = ">=1.13.2,<2"
 pybind11 = ">=3.1.0,<4"
 scikit-build-core = ">=1.1.2,<2"
 # Example notebooks.
