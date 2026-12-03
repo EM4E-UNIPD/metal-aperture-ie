@@ -29,6 +29,41 @@ impedance-based quantization.
 shows electric surface current on the metal (left), and the Aperture IE shows
 equivalent magnetic surface current in the slots (right).*
 
+## Installation
+
+Prerequisite: [Pixi](https://pixi.sh). It installs Python, the dependencies
+and the compilers (GCC and gfortran) from conda-forge, so no system compiler
+is needed.
+
+```
+git clone https://github.com/EM4E-UNIPD/metal-aperture-ie.git
+cd metal-aperture-ie
+pixi install
+```
+
+`pixi install` creates the environment and installs `metal_aperture_ie` in
+editable mode, compiling its Fortran extension. Check the installation with
+
+```
+pixi run python -c "import metal_aperture_ie.core"
+```
+
+and, optionally, run the tests with `pixi run -e test test`.
+
+## Repository structure
+
+- `src/metal_aperture_ie/core/`: the Metal IE and Aperture IE solvers,
+  frequency sweeps and mesh handling (`core/mesh/`).
+- `src/fortran/`, `src/bindings/`: Fortran/OpenMP kernels of the solvers and
+  their Python bindings, compiled into `metal_aperture_ie.core._fortran`.
+- `src/metal_aperture_ie/analysis/`: post-processing of the port responses
+  (rational fitting, linear modes, Foster circuits).
+- `src/metal_aperture_ie/quantum/`: quantization of the junction circuit
+  (transmon, black-box quantization).
+- `examples/`: tutorial notebooks; `examples/b2_wm1_cell/` solves Benchmark B2
+  with both solvers.
+- `tests/`: tests of the installed package.
+
 ## Credits
 
 If you use metal-aperture-ie, please consider citing:

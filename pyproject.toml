@@ -1,19 +1,71 @@
 [project]
 authors = [{name = "dilettabadaile", email = "diletta.badaile@studenti.unipd.it"}]
-dependencies = []
+dependencies = ["numpy>=2", "scipy", "shapely>=2"]
 name = "metal-aperture-ie"
 requires-python = ">= 3.11"
 version = "0.1.0"
 
 [build-system]
-build-backend = "hatchling.build"
-requires = ["hatchling"]
+build-backend = "scikit_build_core.build"
+requires = ["scikit-build-core>=0.10", "pybind11>=2.12"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+cmake.build-type = "Release"
+# Persistent build directory: an editable install rebuilds incrementally.
+build-dir = "build/{wheel_tag}"
+wheel.packages = ["src/metal_aperture_ie"]
+# GNU compilers with Ninja (on Windows CMake would default to MSVC/NMake).
+cmake.args = ["-G", "Ninja"]
+
+[tool.scikit-build.cmake.define]
+CMAKE_C_COMPILER = "gcc"
+CMAKE_CXX_COMPILER = "g++"
+CMAKE_Fortran_COMPILER = "gfortran"
 
 [tool.pixi.workspace]
 channels = ["conda-forge"]
-platforms = ["win-64"]
+platforms = ["win-64", "linux-64", "linux-aarch64", "osx-64", "osx-arm64"]
 
 [tool.pixi.pypi-dependencies]
 metal_aperture_ie = { path = ".", editable = true }
 
+[tool.pixi.pypi-options]
+# Build the extension with the compilers, CMake and pybind11 of the pixi
+# environment (conda-forge gcc/gfortran), not in an isolated environment.
+no-build-isolation = ["metal-aperture-ie"]
+
 [tool.pixi.tasks]
+
+[tool.pixi.dependencies]
+# Runtime.
+python = ">=3.13,<3.14"
+numpy = ">=2.5.5,<3"
+scipy = ">=1.18.1,<2"
+shapely = ">=2.2.0,<3"
+# Build of the Fortran/OpenMP extension (GNU toolchain on every platform;
+# on Windows the MinGW-w64 UCRT build of conda-forge).
+gcc = ">=16.2.0,<16.3"
+gxx = ">=16.2.0,<16.3"
+gfortran = ">=16.2.0,<16.3"
+cmake = ">=4.5.1,<5"
+ninja = ">=1.13.2,<2"
+pybind11 = ">=3.1.0,<4"
+scikit-build-core = ">=1.1.2,<2"
+# Example notebooks.
+ipykernel = ">=7.4.0,<8"
+matplotlib = ">=3.11.2,<4"
+meshpy = ">=2026.1.1,<2027"
+
+[tool.pixi.feature.test.dependencies]
+pytest = ">=9.2.0,<10"
+
+[tool.pixi.feature.test.tasks]
+test = "pytest"
+
+[tool.pixi.environments]
+default = { solve-group = "default" }
+test = { features = ["test"], solve-group = "default" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

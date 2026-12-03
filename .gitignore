@@ -1,3 +1,28 @@
 # pixi environments
 .pixi/*
 !.pixi/config.toml
+
+# Python and pytest caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Jupyter notebook checkpoints
+.ipynb_checkpoints/
+
+# Build products (scikit-build-core / CMake / Ninja), rebuilt on install
+build/
+dist/
+*.egg-info/
+src/**/*.pyd
+src/**/*.so
+src/**/*.dylib
+src/**/*.mod
+
+# Local editor and environment settings
+.vscode/
+.idea/
+.env
+
+# Test outputs
+tests/output/
