@@ -60,8 +60,14 @@ and, optionally, run the tests with `pixi run -e test test`.
   (rational fitting, linear modes, Foster circuits).
 - `src/metal_aperture_ie/quantum/`: quantization of the junction circuit
   (transmon, black-box quantization).
-- `examples/`: tutorial notebooks; `examples/b2_wm1_cell/` solves Benchmark B2
-  with both solvers.
+- `examples/`: tutorial notebooks, each solving one benchmark with both
+  solvers (times with 32 threads):
+  - `b1_two_pads/`: Benchmark B1, two pads at one frequency (1 GHz), about
+    1 minute;
+  - `b2_wm1_cell/`: Benchmark B2, a transmon cell, about 20 GB of memory. By
+    default it runs a demonstration sweep at only 2 frequencies (3.5 and
+    8 GHz, about 10 minutes); the full 91-point sweep from 3.5 to 8 GHz
+    (`FULL_SWEEP = True`) takes about 1.5 hours.
 - `tests/`: tests of the installed package.
 
 ## Credits
