@@ -1,5 +1,7 @@
 # Metal and Aperture IE
 
+[![arXiv](https://img.shields.io/badge/arXiv-2612.07521-b31b1b.svg)](https://arxiv.org/abs/2612.07521)
+
 Two complementary full-wave integral-equation (IE) solvers for shielded
 planar superconducting circuits. Both use triangular meshes and
 Rao–Wilton–Glisson (RWG) basis functions.
@@ -70,15 +72,26 @@ and, optionally, run the tests with `pixi run -e test test`.
     (`FULL_SWEEP = True`) takes about 1.5 hours.
 - `tests/`: tests of the installed package.
 
-## Credits
+## Citation
 
-If you use metal-aperture-ie, please consider citing:
+If you use `metal-aperture-ie` in your work, please cite the software itself
+and the following paper:
 
 Diletta Badaile, Alessandro Frescura, Francesco Lucchini, and Riccardo Torchio,
 *Metal and Aperture Integral Equations for Fast Full-Wave Analysis of Shielded
-Planar Superconducting Circuits*.
+Planar Superconducting Circuits*, arXiv:2612.07521, 2026.
+[https://arxiv.org/abs/2612.07521](https://arxiv.org/abs/2612.07521).
 
-and metal-apertre-ie itself
+```bibtex
+@misc{badaile2026metal,
+    title         = {Metal and Aperture Integral Equations for Fast Full-Wave Analysis of Shielded Planar Superconducting Circuits},
+    author        = {Diletta Badaile and Alessandro Frescura and Francesco Lucchini and Riccardo Torchio},
+    year          = {2026},
+    eprint        = {2612.07521},
+    archivePrefix = {arXiv},
+    url           = {https://arxiv.org/abs/2612.07521}
+}
+```
 
 ## Contacts
 
