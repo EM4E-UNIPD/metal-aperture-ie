@@ -6,35 +6,49 @@ parallel (the linear part of the junction):
 
     Y_tot(s) = Y(s) + s C + 1/(s L).
 
-Each zero of Im Y_tot(j omega) with positive slope is a normal mode of the
-port element and the structure (Nigg et al., PRL 108, 240501, 2012). For
-mode m:
+Each complex zero s_m = -sigma_m + j omega_d of Y_tot (a pole of the
+impedance Z = 1/Y_tot seen by the port element) is a normal mode of the
+port element and the structure, the parallel LCR oscillator of the Foster
+circuit of Nigg et al. (PRL 108, 240501, 2012, eq. 2). For mode m:
 
-    C_m   = 1/2 dIm Y_tot/d omega            effective capacitance
-    Q_m   = omega_m C_m / Re Y_tot(omega_m)   quality factor
-    tau_m = C_m / Re Y_tot(omega_m)           energy decay time (= Q_m/omega_m)
-    p_m   = 1/(omega_m^2 L C_m)               participation of L in the
-                                              inductive energy of the mode
+    f_m   = |s_m|/(2 pi)                  frequency, 1/sqrt(L_m C_m)
+    C_m   = 1/(2 Re[1/Y_tot'(s_m)])       effective capacitance
+    Q_m   = |s_m|/(2 sigma_m)             quality factor
+    tau_m = 1/(2 sigma_m) = Q_m/omega_m   energy decay time
+    p_m   = 1/(omega_m^2 L C_m)           participation of L in the
+                                          inductive energy of the mode
+
+1/Y_tot'(s_m) is the residue of Z at s_m; for the LCR oscillator it is
+(1 + j sigma_m/omega_d)/(2 C_m), and its real part, 1/(2 C_m), is the
+weight of the mode in the zero-point fluctuations of the flux across the
+port (the integral of Re Z/omega over the resonance) and in the sum rule
+sum_m 1/C_m = 1/C_inf. These quantities are exact for the LCR oscillator
+whatever its loss. The real-axis quantities
+of Nigg's eqs. 2-3 (zero of Im Y_tot, C_m = 1/2 dIm Y_tot/d omega,
+Q_m = omega_m C_m/Re Y_tot) are their first-order limit in the loss: for
+a lossy resonance next to a pole of Y (a resonator strongly coupled to a
+feedline and weakly to the junction) they are wrong, or the real-axis
+zero does not exist.
+
+The zeros are the eigenvalues of a state-space pencil written in the
+normalized variable s/(2 pi f_max) of the fit, refined by Newton
+iterations on Y_tot: a high-Q mode has sigma_m/omega_m ~ 1e-9 or less,
+below what the eigenvalues alone resolve.
 
 The mode of largest participation is the junction mode (the qubit, once
 the junction is quantized: ``metal_aperture_ie.quantum``). The rational
 model is trusted only inside the fitted band: modes are searched there
-and nowhere else. The mode quantities come from the real-omega zeros of
-Im Y_tot, which are well conditioned; the complex zeros of Y_tot are
-returned as a cross-check, and their damping (omega/2Q) is resolved only
-when it is not far below the fit accuracy times omega.
+and nowhere else.
 
-:func:`stable_modes` chooses the fit order by a stability check: with
-narrow resonances between the samples a higher order can lower the
-held-out error with a spurious pole pair next to the junction mode, which
-moves it or swaps it with another mode.
+:func:`stable_modes` chooses the fit order: the smallest order from which
+the junction mode, its Q included, no longer changes over consecutive
+orders.
 """
 
 from dataclasses import dataclass, replace
 
 import numpy as np
 import scipy.linalg
-import scipy.optimize
 
 from .ports import PortResponse
 from .rational import (RationalModel, _relative_rms, _sorted, _subset,
@@ -43,18 +57,19 @@ from .rational import (RationalModel, _relative_rms, _sorted, _subset,
 __all__ = ['LinearModes', 'StableModes', 'linear_modes', 'stable_modes',
            'direct_quality_factor']
 
+EPS = np.finfo(float).eps
+
 
 @dataclass(frozen=True)
 class LinearModes:
     """Normal modes of the response loaded by inductance (and
     shunt_capacitance), sorted by frequency."""
-    frequency: np.ndarray          # f_m [Hz]
+    frequency: np.ndarray          # f_m = |s_m|/(2 pi) [Hz]
     capacitance: np.ndarray        # C_m [F]
-    quality_factor: np.ndarray     # Q_m
-    decay_time: np.ndarray         # C_m/G_m [s]
+    quality_factor: np.ndarray     # Q_m (< 0: Re s_m > 0, fit not passive)
+    decay_time: np.ndarray         # 1/(2 sigma_m) = Q_m/omega_m [s]
     participation: np.ndarray      # p_m, share of L in the inductive energy
-    complex_zeros: np.ndarray      # zero of Y_tot of each mode [rad/s]
-    method: tuple                  # 'real-omega' or 'complex-zero' per mode
+    complex_zeros: np.ndarray      # zero s_m of Y_tot of each mode [rad/s]
     inductance: float              # L [H]
     shunt_capacitance: float       # C [F]
     band: tuple                    # Hz
@@ -72,50 +87,79 @@ def _one_port(model, port):
     return model
 
 
-def _loaded_zeros(model, inductance):
-    """Complex zeros of Y(s) + 1/(s L) of a one-port model, rad/s.
+def _loaded_zeros(model, inductance, steps=12):
+    """Zeros of Y_tot(s) = Y(s) + 1/(s L) of a one-port model [rad/s], and
+    which of them the Newton refinement improved.
 
-    From the pencil [[A, b], [c, d]] - s [[I, 0], [0, -e]] of the
-    state-space realization A = diag(poles), b = 1, c = residues, with the
-    pole 0 of 1/(s L).
+    Eigenvalues of the pencil [[A, b], [c, d]] - x [[I, 0], [0, -e]] of
+    the state-space realization (A = diag(poles), b = 1, c = residues,
+    with the pole 0 of 1/(s L)) in x = s/scale, scale = 2 pi f_max of the
+    band, the normalization of the fit: in rad/s the entries span some 25
+    decades (poles ~ 1e10, e ~ 1e-13), and LAPACK then returns zeros on
+    the poles next to them, or loses the zero of a high-Q mode. Each
+    eigenvalue is refined by Newton on Y_tot (s -> s - Y_tot/Y_tot'); the
+    result is kept if it lowered |Y_tot| and moved by less than half the
+    distance to the nearest other eigenvalue or pole.
     """
+    scale = 2*np.pi*model.band[1]
     complex_ = model.poles.imag != 0
-    residues = model.residues[:, 0, 0]
     poles = np.append(np.concatenate([model.poles,
                                       np.conj(model.poles[complex_])]), 0.0)
+    residues = model.residues[:, 0, 0]
     residues = np.append(np.concatenate([residues,
                                          np.conj(residues[complex_])]),
                          1/inductance)
+    d, e = model.D[0, 0], model.E[0, 0]
     n = poles.size
     M = np.zeros((n+1, n+1), dtype=np.complex128)
     N = np.zeros((n+1, n+1), dtype=np.complex128)
-    M[:n, :n] = np.diag(poles)
+    M[:n, :n] = np.diag(poles/scale)
     M[:n, n] = 1
-    M[n, :n] = residues
-    M[n, n] = model.D[0, 0]
+    M[n, :n] = residues/scale
+    M[n, n] = d
     N[:n, :n] = np.eye(n)
-    N[n, n] = -model.E[0, 0]
-    values = scipy.linalg.eig(M, N, right=False)
-    return values[np.isfinite(values)]
+    N[n, n] = -e*scale
+    start = scipy.linalg.eig(M, N, right=False)
+    start = start[np.isfinite(start)]*scale
+    if not start.size:
+        return start, np.zeros(0, dtype=bool)
+
+    def value_and_slope(s):
+        a = 1/(s[:, None]-poles[None, :])
+        return d+s*e+a @ residues, e-(a*a) @ residues
+
+    with np.errstate(divide='ignore', invalid='ignore', over='ignore'):
+        s = start.copy()
+        for _ in range(steps):
+            value, slope = value_and_slope(s)
+            step = value/slope
+            s = s-step
+            if np.all(np.abs(step) <= 4*EPS*np.abs(s)):
+                break
+        others = np.concatenate([start, poles])
+        distance = np.abs(start[:, None]-others[None, :])
+        distance[np.arange(start.size), np.arange(start.size)] = np.inf
+        refined = (np.isfinite(s)
+                   & (np.abs(s-start) < 0.5*distance.min(axis=1))
+                   & (np.abs(value_and_slope(s)[0])
+                      <= np.abs(value_and_slope(start)[0])))
+    return np.where(refined, s, start), refined
 
 
-def linear_modes(model, inductance, capacitance=0.0, port=None,
-                 grid_points=4000):
+def linear_modes(model, inductance, capacitance=0.0, port=None):
     """LinearModes of a one-port RationalModel loaded by inductance [H] and
     capacitance [F] in parallel, inside model.band.
 
     port: name or index of the port of a multiport model (its block is
     used); required when the model has more than one port.
 
-    Every complex zero s_m = -sigma + j omega_d of Y_tot with |s_m|/2pi in
-    the band, Q = |s_m|/(2 sigma) > 1 and C_m > 0 is a mode. Where Im
-    Y_tot(j omega) also crosses zero with positive slope next to it
-    (method 'real-omega'), f_m, C_m and Q_m come from that crossing, which
-    is better conditioned for high Q. A weakly coupled, lossy mode may give
-    no crossing at all (the loss smooths the pole of Y away): then (method
-    'complex-zero') f_m = |s_m|/2pi, Q_m = |s_m|/(2 sigma) and C_m =
-    Re(dY_tot/ds)/2 at s_m, which equals 1/2 dIm Y_tot/d omega for a
-    lossless mode.
+    Every complex zero s_m of Y_tot with Im s_m > 0, |s_m|/2pi in the
+    band, |Q_m| > 1 and C_m > 0 is a mode, with the quantities of the
+    module docstring. The other zeros come from the non-resonant poles
+    with which the fit follows smooth losses: they are reported in the
+    warnings and not used. A zero with Re s_m > 0 (Q_m < 0) is kept: its
+    frequency and C_m are those of the mode, only its damping is wrong,
+    the fit having Re Y_tot < 0 there (not passive; warning).
     """
     model = _one_port(model, port)
     L = float(inductance)
@@ -130,52 +174,27 @@ def linear_modes(model, inductance, capacitance=0.0, port=None,
         model = replace(model, E=model.E+C)
     f_min, f_max = model.band
 
-    def im_total(f):
-        return model(f)[..., 0, 0].imag-1/(2*np.pi*f*L)
-
-    def slope_of(f):
-        # d Im Y_tot / d omega = Re dY/ds + 1/(omega^2 L).
-        return (model.derivative_s(2j*np.pi*f)[0, 0].real
-                + 1/(2*np.pi*f)**2/L)
-
-    # Real-omega crossings with positive slope (parallel resonances).
-    grid = np.linspace(f_min, f_max, grid_points)
-    values = im_total(grid)
-    roots = []
-    for k in np.flatnonzero(np.sign(values[:-1]) != np.sign(values[1:])):
-        root = scipy.optimize.brentq(im_total, grid[k], grid[k+1],
-                                     xtol=1e-6, rtol=1e-15)
-        slope = slope_of(root)
-        # A root on a grid point gives a sign change in the two intervals
-        # around it: keep it once.
-        if slope > 0 and not any(abs(root-r) <= 1e-9*root for r, _ in roots):
-            roots.append((root, slope))
-
-    def loaded_derivative(s):
-        return (model.derivative_s(s)[..., 0, 0]-1/(L*s**2)).real
-
-    # Complex zeros of the modes in the band.
-    zeros = _loaded_zeros(model, L)
-    zeros = zeros[(zeros.imag > 0) & (zeros.real < 0)]
+    zeros, refined = _loaded_zeros(model, L)
     natural = np.abs(zeros)/(2*np.pi)
-    q_complex = np.abs(zeros)/(-2*zeros.real)
-    in_band = (natural >= f_min) & (natural <= f_max)
-    zeros, natural, q_complex = zeros[in_band], natural[in_band], q_complex[in_band]
-    # A mode oscillates (Q > 1) and stores positive energy (C_m > 0); the
-    # other zeros come from the non-resonant poles with which the fit
-    # follows smooth losses, and are reported but not used.
+    keep = (zeros.imag > 0) & (natural >= f_min) & (natural <= f_max)
+    zeros, refined, natural = zeros[keep], refined[keep], natural[keep]
+    with np.errstate(divide='ignore'):
+        quality = np.abs(zeros)/(-2*zeros.real)
+    slope = model.derivative_s(zeros)[..., 0, 0]-1/(L*zeros**2)
+    with np.errstate(divide='ignore'):
+        capacitance_m = 0.5/(1/slope).real
+    # A mode oscillates (|Q| > 1) and stores positive energy (C_m > 0).
     warnings = []
-    capacitance_m = 0.5*loaded_derivative(zeros)
-    oscillating = (q_complex > 1) & (capacitance_m > 0)
-    for f_z, q_z, c_z in zip(natural[~oscillating], q_complex[~oscillating],
+    oscillating = (np.abs(quality) > 1) & (capacitance_m > 0)
+    for f_z, q_z, c_z in zip(natural[~oscillating], quality[~oscillating],
                              capacitance_m[~oscillating]):
         warnings.append(f'Zero of Y_tot at {f_z/1e9:.6g} GHz discarded (Q = '
                         f'{q_z:.3g}, C = {1e15*c_z:.4g} fF): not an '
                         'oscillating mode.')
-    zeros, natural, q_complex = (zeros[oscillating], natural[oscillating],
-                                 q_complex[oscillating])
-    order = np.argsort(natural)
-    zeros, natural, q_complex = zeros[order], natural[order], q_complex[order]
+    order = np.flatnonzero(oscillating)[np.argsort(natural[oscillating])]
+    zeros, refined, natural, quality, capacitance_m = (
+        zeros[order], refined[order], natural[order], quality[order],
+        capacitance_m[order])
     # Coincident zeros (numerically repeated roots): a one-port Y has a
     # single pole there, so the mode is counted once.
     distinct = np.ones(zeros.size, dtype=bool)
@@ -184,67 +203,43 @@ def linear_modes(model, inductance, capacitance=0.0, port=None,
             distinct[k] = False
             warnings.append(f'Repeated zero of Y_tot at {natural[k]/1e9:.6g} '
                             'GHz counted once.')
-    zeros, natural, q_complex = (zeros[distinct], natural[distinct],
-                                 q_complex[distinct])
-
-    # A crossing belongs to a zero if it lies within its linewidth (or 1e-6 f
-    # for very high Q, whose damping is poorly resolved); among those zeros
-    # it goes to the nearest in frequency, so that a low-Q zero with a wide
-    # linewidth cannot take the crossing of a sharp mode next to it.
-    tolerance = np.maximum(natural/q_complex, 1e-6*natural)
-    assigned = {}                                   # zero index -> root index
-    for k, (root, _) in enumerate(roots):
-        candidates = np.flatnonzero(np.abs(root-natural) <= tolerance)
-        if candidates.size:
-            j = int(candidates[np.argmin(np.abs(root-natural[candidates]))])
-            if (j not in assigned or abs(root-natural[j])
-                    < abs(roots[assigned[j]][0]-natural[j])):
-                assigned[j] = k
-    used = set(assigned.values())
-    f_m, C_m, Q_m, method = [], [], [], []
-    for j, (z, f_z, q_z) in enumerate(zip(zeros, natural, q_complex)):
-        if j in assigned:
-            root, slope = roots[assigned[j]]
-            f_m.append(root)
-            C_m.append(0.5*slope)
-            Q_m.append(2*np.pi*root*0.5*slope/model(root)[0, 0].real)
-            method.append('real-omega')
-        else:
-            f_m.append(f_z)
-            C_m.append(0.5*loaded_derivative(z))
-            Q_m.append(q_z)
-            method.append('complex-zero')
-    for k, (root, _) in enumerate(roots):
-        if k not in used:
-            warnings.append(f'Crossing of Im Y_tot at {root/1e9:.6g} GHz with '
-                            'no complex zero: ignored (check the fit).')
-    if not f_m:
+    zeros, refined, natural, quality, capacitance_m = (
+        zeros[distinct], refined[distinct], natural[distinct],
+        quality[distinct], capacitance_m[distinct])
+    for f_z in natural[~refined]:
+        warnings.append(f'Zero of Y_tot at {f_z/1e9:.6g} GHz not refined by '
+                        'Newton: its damping may be inaccurate.')
+    for f_z in natural[quality < 0]:
+        warnings.append(f'Re s > 0 at the mode at {f_z/1e9:.6g} GHz (Q < 0):'
+                        ' the fit is not passive there.')
+    if not zeros.size:
         warnings.append('No mode in the fitted band: widen the sweep around '
                         '1/(2 pi sqrt(L C)).')
-    f_m, C_m, Q_m = np.array(f_m), np.array(C_m), np.array(Q_m)
-    omega = 2*np.pi*f_m
-    G_m = omega*C_m/Q_m
-    if np.any(G_m < 0):
-        warnings.append('Re Y_tot < 0 at a mode: the fit is not passive there.')
+    omega = 2*np.pi*natural
     return LinearModes(
-        frequency=f_m, capacitance=C_m, quality_factor=Q_m,
-        decay_time=C_m/G_m, participation=1/(omega**2*L*C_m),
-        complex_zeros=zeros, method=tuple(method), inductance=L,
-        shunt_capacitance=C, band=model.band, warnings=tuple(warnings))
+        frequency=natural, capacitance=capacitance_m,
+        quality_factor=quality, decay_time=quality/omega,
+        participation=1/(omega**2*L*capacitance_m), complex_zeros=zeros,
+        inductance=L, shunt_capacitance=C, band=model.band,
+        warnings=tuple(warnings))
 
 
-# --- order chosen by a stability check ---------------------------------------
+# --- order chosen by convergence ---------------------------------------------
 
 @dataclass(frozen=True)
 class StableModes:
     """stable_modes result: the modes of the chosen order and the scan.
 
-    Per order of the scan: held-out error, accepted (held-out error below
-    the tolerance), consistent (accepted and junction mode within
-    agreement) and the junction mode (largest participation) of the
-    accepted orders. model: the fit whose modes are returned (the fit on
-    all the samples, or the even-sample fit when that refit lost the
-    junction mode).
+    Per order scanned (the scan stops at the first stable window):
+    held-out error, accepted (held-out error below the tolerance) and the
+    junction mode (largest participation) of the accepted orders (nan
+    otherwise). window: the orders of the stable window, empty if there
+    is none (the smallest order consistent in frequency was then chosen,
+    with a warning). spread: (min, max) of the junction-mode frequency and
+    Q over the window (without a window, over the orders consistent in
+    frequency), the fit uncertainty. direct_quality_factor: omega_m C_m/G
+    of the junction mode with the conductance G of the samples instead of
+    the fit (nan if unknown). model: the fit whose modes are returned.
     """
     modes: LinearModes
     model: RationalModel
@@ -252,42 +247,55 @@ class StableModes:
     orders: np.ndarray
     held_out_error: np.ndarray
     accepted: np.ndarray
-    consistent: np.ndarray
     junction_mode_frequency: np.ndarray       # Hz, nan if not accepted
     junction_mode_quality_factor: np.ndarray
     junction_mode_participation: np.ndarray
-    spread: dict                    # (min, max) over the consistent orders
-    direct_quality_factor: float    # B/G of the samples (nan if unknown)
+    window: np.ndarray
+    spread: dict
+    direct_quality_factor: float
     warnings: tuple = ()
+
+
+def _spread(values):
+    """(max - min)/|median|."""
+    values = np.asarray(values, dtype=np.float64)
+    return float((values.max()-values.min())/abs(np.median(values)))
 
 
 def stable_modes(response, inductance, capacitance=0.0, port=None,
                  orders=None, held_out_tolerance=1e-4, agreement=1e-4,
-                 quality_agreement=0.05, weight='relative', iterations=20):
-    """LinearModes with the fit order chosen by a stability check.
+                 window=3, quality_tolerance=0.01, direct_tolerance=0.02,
+                 weight='relative', iterations=20):
+    """LinearModes with the fit order chosen by a convergence check.
 
     response: PortResponse with one port, or port to choose one (its
     driving-point admittance, the other ports as in the response).
-    Every even order in orders (default 10, 12, ... up to the number of
-    training samples, at most 40) is fitted on the even-indexed samples
-    (sorted by frequency) and checked on the odd ones; the orders with
-    held-out error <= held_out_tolerance are accepted, fitted again on all
-    the samples and passed to linear_modes (when that fit has no mode with
-    participation > 0.5 because a zero of Y_tot went to Re s > 0, the
-    even-sample fit is used, with a warning). The junction mode is the
-    mode of largest participation; an accepted order is consistent when
-    its junction mode has p > 0.5 and a frequency within agreement
-    (relative) of the median over the accepted orders. The modes of the
-    smallest consistent order are returned, with the spread of the junction
-    mode over the consistent orders as a measure of the fit uncertainty.
+    The orders (default 10, 12, ... up to the number of training samples
+    minus 2, at most 40) are tried in increasing order. Each is fitted on
+    the even-indexed samples (sorted by frequency) and checked on the odd
+    ones; an order with held-out error <= held_out_tolerance is accepted,
+    fitted again on all the samples and passed to linear_modes. Its
+    junction mode is its mode of largest participation, if p > 0.5.
 
-    The held-out error weighs Y as a whole, dominated by B: for a mode with
-    Q ~ 1e5 a fit can reproduce B to 1e-4 and still miss G, hence Q, by
-    tens of percent. An order is therefore also required to give a junction
-    mode Q within quality_agreement (relative) of the direct estimate B/G
-    of the samples at its frequency (direct_quality_factor). If no order
-    passes, the frequency-consistent choice is kept and a warning is
-    recorded. quality_agreement=None disables the check.
+    The scan stops at the first window of `window` consecutive orders, all
+    accepted with a junction mode, whose junction-mode frequencies agree
+    within agreement and whose Qs agree within quality_tolerance
+    (relative, (max - min)/median): the fit has converged on the junction
+    mode. The modes of the order with the median Q of the window are
+    returned. The Q is required to converge because the held-out error
+    weighs Y as a whole, dominated by B: a low order reproduces B to 1e-4
+    and still misses G, hence Q, by tens of percent. The first window is
+    taken, not any, because at high orders the fit has more parameters
+    than the samples determine and Q fluctuates again. Without a window,
+    the smallest order whose junction-mode frequency is within agreement
+    of the median over the accepted orders is returned, with a warning.
+
+    The junction-mode Q is compared with omega_m C_m/G, G the conductance
+    of the samples at f_m (quadratic fit of the nearest five): the same
+    first-order Q, exact for a high-Q mode, with the samples instead of
+    the fit. A difference above direct_tolerance (relative) is a warning:
+    the samples determine G worse than the window suggests (at Q ~ 1e9,
+    G ~ 1e-9 |Y|), or G varies too fast between them.
     """
     if not isinstance(response, PortResponse):
         raise TypeError('response must be a PortResponse.')
@@ -296,6 +304,9 @@ def stable_modes(response, inductance, capacitance=0.0, port=None,
     if response.num_ports != 1:
         raise ValueError(f'InvalidPorts: the response has '
                          f'{response.num_ports} ports; choose one.')
+    window = int(window)
+    if window < 1:
+        raise ValueError('InvalidWindow: window must be at least 1.')
     response = _sorted(response)
     f, Y = response.frequencies, response.admittance[:, 0, 0]
     training = _subset(response, slice(0, None, 2))
@@ -304,97 +315,107 @@ def stable_modes(response, inductance, capacitance=0.0, port=None,
         top = min(40, training.frequencies.size-2)
         orders = np.arange(10, top+1, 2)
     orders = np.asarray(orders, dtype=int)
-    error = np.full(orders.size, np.inf)
-    results = [None]*orders.size
-    fallback = []
-    for k, num_poles in enumerate(orders):
-        if training.frequencies.size < num_poles+2:
-            continue
-        trial = vector_fit(training, num_poles, weight=weight,
-                           iterations=iterations)
-        error[k] = _relative_rms(trial(held_out.frequencies)[:, 0, 0],
-                                 held_out.admittance[:, 0, 0])
-        if error[k] > held_out_tolerance:
-            continue
-        model = replace(vector_fit(response, num_poles, weight=weight,
-                                   iterations=iterations),
-                        validation_error=error[k])
-        modes = linear_modes(model, inductance, capacitance)
-        if not np.any(modes.participation > 0.5) and any(
-                'no complex zero' in w for w in modes.warnings):
-            # The refit lost the junction-mode zero to Re s > 0 (a sample
-            # on a sharp resonance far stronger in G than the junction
-            # mode): the held-out validated fit on the even samples is used.
-            kept = linear_modes(trial, inductance, capacitance)
-            if np.any(kept.participation > 0.5):
-                model = replace(trial, validation_error=error[k])
-                modes = kept
-                fallback.append(int(num_poles))
-        if modes.frequency.size:
-            results[k] = (model, modes)
-    accepted = np.array([r is not None for r in results])
+    error, results, junction = [], [], []
+    stable = np.zeros(0, dtype=int)
+    for num_poles in orders:
+        error.append(np.inf)
+        results.append(None)
+        junction.append((np.nan, np.nan, np.nan))
+        if training.frequencies.size >= num_poles+2:
+            trial = vector_fit(training, num_poles, weight=weight,
+                               iterations=iterations)
+            error[-1] = _relative_rms(trial(held_out.frequencies)[:, 0, 0],
+                                      held_out.admittance[:, 0, 0])
+        if error[-1] <= held_out_tolerance:
+            model = replace(vector_fit(response, num_poles, weight=weight,
+                                       iterations=iterations),
+                            validation_error=error[-1])
+            modes = linear_modes(model, inductance, capacitance)
+            if modes.frequency.size:
+                results[-1] = (model, modes)
+                m = int(np.argmax(modes.participation))
+                junction[-1] = (modes.frequency[m], modes.quality_factor[m],
+                                modes.participation[m])
+        if len(results) >= window:
+            f_w, Q_w, p_w = np.array(junction[-window:]).T
+            if (np.all(p_w > 0.5) and np.all(Q_w > 0)
+                    and _spread(f_w) <= agreement
+                    and _spread(Q_w) <= quality_tolerance):
+                stable = np.arange(len(results)-window, len(results))
+                break
+    orders = orders[:len(results)]
+    error = np.array(error)
+    accepted = error <= held_out_tolerance
+    f_j, Q_j, p_j = (np.array(junction).T if junction
+                     else np.zeros((3, 0)))
     if not np.any(accepted):
         raise ValueError('NoAcceptedOrder: no order has a held-out error '
                          'below held_out_tolerance; add frequencies or raise '
                          'the tolerance.')
-    nan = np.full(orders.size, np.nan)
-    f_j, Q_j, p_j = nan.copy(), nan.copy(), nan.copy()
-    for k, r in enumerate(results):
-        if r is None:
-            continue
-        modes = r[1]
-        m = int(np.argmax(modes.participation))
-        f_j[k] = modes.frequency[m]
-        Q_j[k] = modes.quality_factor[m]
-        p_j[k] = modes.participation[m]
-    median = np.nanmedian(f_j[accepted])
-    consistent = (accepted & (p_j > 0.5)
-                  & (np.abs(f_j-median) <= agreement*median))
-    if not np.any(consistent):
-        raise ValueError('NoConsistentOrder: the accepted orders disagree on '
-                         'the junction mode.')
     warnings = []
-    if fallback:
-        warnings.append(f'Orders {fallback}: the refit on all samples has no '
-                        'junction mode, the fit on the even samples is used.')
-    Q_direct = direct_quality_factor(f, Y, median)
-    if quality_agreement is not None and np.isfinite(Q_direct):
-        good = consistent & (np.abs(Q_j-Q_direct)
-                             <= quality_agreement*Q_direct)
-        if np.any(good):
-            consistent = good
-        else:
-            warnings.append(
-                f'No order reproduces the junction-mode Q of the samples (B/G '
-                f'= {Q_direct:.4g}) within {quality_agreement:g}: Q from the '
-                'frequency-consistent order kept.')
-    chosen = int(np.flatnonzero(consistent)[0])
-
-    def span(values):
-        v = values[consistent]
-        return (float(v.min()), float(v.max()))
+    if stable.size:
+        chosen = int(stable[np.argsort(Q_j[stable])[(window-1)//2]])
+        considered = stable
+    else:
+        usable = accepted & (p_j > 0.5)
+        median = np.median(f_j[usable]) if np.any(usable) else np.nan
+        considered = np.flatnonzero(usable & (np.abs(f_j-median)
+                                              <= agreement*median))
+        if not considered.size:
+            raise ValueError('NoConsistentOrder: the accepted orders disagree'
+                             ' on the junction mode.')
+        chosen = int(considered[0])
+        warnings.append(
+            f'No {window} consecutive orders of {orders.tolist()} agree on '
+            f'the junction mode (Q within {quality_tolerance:g}): the '
+            'smallest order consistent in frequency is used, its Q is not '
+            'known to be converged.')
+    model, modes = results[chosen]
+    m = int(np.argmax(modes.participation))
+    G = _sample_admittance(f, Y, modes.frequency[m]).real
+    Q_direct = (2*np.pi*modes.frequency[m]*modes.capacitance[m]/G
+                if G > 0 else np.nan)
+    if np.isfinite(Q_direct) and abs(modes.quality_factor[m]/Q_direct-1) \
+            > direct_tolerance:
+        warnings.append(
+            f'Junction-mode Q = {modes.quality_factor[m]:.4g} differs from '
+            f'omega C_m/G of the samples ({Q_direct:.4g}) by more than '
+            f'{direct_tolerance:g}.')
     return StableModes(
-        modes=results[chosen][1], model=results[chosen][0],
-        chosen_order=int(orders[chosen]), orders=orders,
-        held_out_error=error, accepted=accepted, consistent=consistent,
+        modes=modes, model=model, chosen_order=int(orders[chosen]),
+        orders=orders, held_out_error=error, accepted=accepted,
         junction_mode_frequency=f_j, junction_mode_quality_factor=Q_j,
-        junction_mode_participation=p_j,
-        spread={'frequency': span(f_j), 'quality_factor': span(Q_j)},
-        direct_quality_factor=float(Q_direct),
-        warnings=tuple(warnings))
+        junction_mode_participation=p_j, window=orders[stable],
+        spread={'frequency': (float(f_j[considered].min()),
+                              float(f_j[considered].max())),
+                'quality_factor': (float(Q_j[considered].min()),
+                                   float(Q_j[considered].max()))},
+        direct_quality_factor=float(Q_direct), warnings=tuple(warnings))
 
 
-def direct_quality_factor(frequency, admittance, mode_frequency, points=5):
-    """B/G at mode_frequency from a quadratic fit of the nearest samples
-    (sorted frequencies and one-port admittances; nan if the mode is
-    outside the samples or G is not positive there). For a mode that
-    dominates the admittance near its frequency, Q = B/G there."""
+def _sample_admittance(frequency, admittance, mode_frequency, points=5):
+    """Y at mode_frequency from quadratic fits of Re Y and Im Y on the
+    nearest samples (sorted frequencies, one-port admittances); nan if
+    the mode is outside the samples."""
     f = np.asarray(frequency, dtype=np.float64)
     Y = np.asarray(admittance, dtype=np.complex128)
     if not (f[0] < mode_frequency < f[-1]) or f.size < points:
-        return float('nan')
+        return complex(np.nan, np.nan)
     near = np.argsort(np.abs(f-mode_frequency))[:points]
     x = f[near]-mode_frequency
-    G = np.polyval(np.polyfit(x, Y.real[near], 2), 0.0)
-    B = np.polyval(np.polyfit(x, Y.imag[near], 2), 0.0)
-    return float(B/G) if G > 0 else float('nan')
+    return complex(np.polyval(np.polyfit(x, Y.real[near], 2), 0.0),
+                   np.polyval(np.polyfit(x, Y.imag[near], 2), 0.0))
+
+
+def direct_quality_factor(frequency, admittance, mode_frequency, points=5):
+    """B/G at mode_frequency from quadratic fits of the nearest samples
+    (sorted frequencies and one-port admittances; nan if the mode is
+    outside the samples or G is not positive there).
+
+    At a mode of the port loaded by L (and C), B = 1/(omega L) - omega C
+    = (p_m - C/C_m) omega_m C_m, so B/G = (p_m - C/C_m) Q_m to first order
+    in the loss: below Q_m by the participation p_m < 1 of L (and by the
+    shunt capacitance). stable_modes compares Q_m with omega_m C_m/G.
+    """
+    Y = _sample_admittance(frequency, admittance, mode_frequency, points)
+    return float(Y.imag/Y.real) if Y.real > 0 else float('nan')
